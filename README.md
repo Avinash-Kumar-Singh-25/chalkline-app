@@ -1,8 +1,43 @@
 # Chalkline
 
+![Chalkline: write, draw and explain on any screen](images/00-chalkline.png)
+
 A teaching board: write, draw, use a laser pointer, upload PDFs and images and explain them, and draw over anything on your screen.
 
+
 **Use it online:** https://avinash-kumar-singh-25.github.io/chalkline-app/
+
+## Features
+
+### Draw over any app (Mac and Windows)
+![Draw over any app](images/06-draw-over-any-app.png)
+
+### Write and draw
+![Write and draw](images/01-write-and-draw.png)
+
+### Smart write: handwriting becomes neat text
+![Smart write](images/02-smart-write.png)
+
+### Laser pointer
+![Laser pointer](images/03-laser-pointer.png)
+
+### Upload a PDF or picture and explain it
+![Upload a PDF](images/04-upload-pdf.png)
+
+### Chalkboard, grid, lined or plain paper
+![Paper and page sizes](images/05-paper-and-sizes.png)
+
+### Draw on any tab in your browser
+![Draw in the browser](images/07-draw-in-the-browser.png)
+
+### My boards
+![My boards](images/08-my-boards.png)
+
+### Export PDF or PNG
+![Export](images/09-export.png)
+
+### Every device
+![Every device](images/10-every-device.png)
 
 ## Download
 
