@@ -64,7 +64,21 @@
   #stage{position:fixed;left:132px;top:88px;right:0;bottom:0}
   #page{position:absolute;box-shadow:0 10px 30px rgba(0,0,0,.12),0 0 0 1px rgba(0,0,0,.06);background:#fff}
   #page canvas{position:absolute;left:0;top:0;touch-action:none}
-  #over{cursor:crosshair}
+  #over, .side{cursor:crosshair}
+  /* Scroll ticked: all pages in one long column. #page is the one being drawn on, .side are its neighbours */
+  body.scrolling #stage{overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;overflow-anchor:none}
+  #tail{position:absolute;left:0;top:0;width:1px;pointer-events:none;display:none}
+  body.scrolling #tail{display:block}
+  .side{position:absolute;box-shadow:0 10px 30px rgba(0,0,0,.12),0 0 0 1px rgba(0,0,0,.06);background:#fff;touch-action:none}
+  #updown{display:none;position:fixed;right:18px;bottom:88px;z-index:25;flex-direction:column;background:var(--panel);border-radius:12px;box-shadow:var(--shadow);padding:3px;opacity:.8}
+  body.scrolling #updown{display:flex}
+  #updown:hover{opacity:1}
+  #updown button{touch-action:none;-webkit-touch-callout:none}
+  #updown button:active{background:#e6e6ea}
+  body.present #updown{opacity:.25}
+  body.present #updown:hover{opacity:1}
+  #scrollTick{cursor:pointer;flex-shrink:0}
+  #scrollTick input{margin:0;width:15px;height:15px;accent-color:var(--ink);cursor:pointer}
   #live{position:absolute;inset:0;display:none;background:#000;overflow:hidden}
   #live iframe, #live video{position:absolute;inset:0;width:100%;height:100%;border:0;object-fit:contain;background:#000}
   body.live:not(.livehidden) #live{display:block}
@@ -100,7 +114,7 @@
   body.livehidden #liveMenu [data-l=freeze]{display:none}
   body.liveframe #liveMenu [data-l=freeze]{opacity:.45}
   body.t-laser #over, body.t-eraser #over{cursor:none}
-  body.t-select #over{cursor:default}
+  body.t-select #over, body.t-select .side{cursor:default}
 
   /* dock */
   #dock{position:fixed;left:calc(50% + 66px);transform:translateX(-50%);bottom:16px;display:flex;align-items:center;gap:6px;
@@ -244,6 +258,7 @@
     <option value="lined">Lined</option>
     <option value="dark">Chalkboard</option>
   </select>
+  <label class="tbtn" id="scrollTick" title="Ticked: scroll smoothly through the pages. Unticked: move one page at a time."><input type="checkbox" id="scrollOn">Scroll</label>
   <div class="grow"></div>
   <span id="saveState">Saved</span>
   <button class="tbtn" id="saveBtn" title="Save (Ctrl/Cmd+S)">Save</button>
@@ -298,7 +313,13 @@
 
 <main id="stage">
   <div id="page"><div id="live"></div><canvas id="base"></canvas><canvas id="over"></canvas></div>
+  <div id="tail"></div>
 </main>
+
+<div id="updown">
+  <button class="ibtn" data-dir="-1" aria-label="Scroll up" title="Scroll up. Keep it pressed to go faster."><svg viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></svg></button>
+  <button class="ibtn" data-dir="1" aria-label="Scroll down" title="Scroll down. Keep it pressed to go faster."><svg viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg></button>
+</div>
 
 <nav id="dock">
   <button class="tool" data-tool="mouse" title="Mouse: use the live video or page underneath; your drawing stays (M)">
@@ -382,7 +403,7 @@ const LASER = '#ff2d55';
 const HW_URL = 'https://inputtools.google.com/request?ime=handwriting&app=mobilesearch&cs=1&oe=UTF-8';
 
 const settings = Object.assign(
-  { color: '#1d1d1f', size: 8, laserSecs: 3, font: 'Kalam', lang: 'en', delay: 1.2, shapes: true, smartMode: 'line', tool: 'pen' },
+  { color: '#1d1d1f', size: 8, laserSecs: 3, font: 'Kalam', lang: 'en', delay: 1.2, shapes: true, smartMode: 'line', tool: 'pen', scroll: true },
   JSON.parse(localStorage.getItem('chalkline.settings') || '{}'));
 if (!settings.v3) { settings.laserSecs = 3; settings.delay = 1.2; settings.v3 = true; localStorage.setItem('chalkline.settings', JSON.stringify(settings)); }
 const saveSettings = () => localStorage.setItem('chalkline.settings', JSON.stringify(settings));
@@ -562,25 +583,172 @@ function renderPage(ctx, pg, W, H, live = false, ink = true, under = true) {
 const stage = $('#stage'), pageEl = $('#page'), baseC = $('#base'), overC = $('#over');
 const bctx = baseC.getContext('2d'), octx = overC.getContext('2d');
 
-function layout() {
-  const { w, h } = fmt(); const r = stage.getBoundingClientRect();
+const geo = { left: 0, top: 0, cw: 0, ch: 0, step: 0, vh: 0, dpr: 1 };   // where a page sits on the stage, in CSS pixels
+const scrollOn = () => settings.scroll && !liveShown();      // over a live video there is only the one page
+function layout(toPage = false) {
+  const { w, h } = fmt(), was = document.body.classList.contains('scrolling'), at = was && geo.step && !toPage ? stage.scrollTop / geo.step : pageIdx;
+  document.body.classList.toggle('scrolling', scrollOn());
+  const W = stage.clientWidth, H = stage.clientHeight;
   const present = document.body.classList.contains('present');
   const pad = present ? 12 : 28, padB = present ? 12 : 96;
-  const s = Math.min((r.width - pad * 2) / w, (r.height - pad - padB) / h);
-  const cw = Math.max(50, Math.round(w * s)), ch = Math.max(50, Math.round(h * s));
-  Object.assign(pageEl.style, { width: cw + 'px', height: ch + 'px', left: Math.round((r.width - cw) / 2) + 'px',
-    top: Math.round(pad + (r.height - pad - padB - ch) / 2) + 'px' });
-  const dpr = window.devicePixelRatio || 1;
+  const s = Math.min((W - pad * 2) / w, (H - pad - padB) / h);
+  const cw = Math.max(50, Math.round(w * s)), ch = Math.max(50, Math.round(h * s)), dpr = window.devicePixelRatio || 1;
+  Object.assign(geo, { cw, ch, dpr, vh: H, left: Math.round((W - cw) / 2), top: Math.round(pad + (H - pad - padB - ch) / 2), step: ch + 24 });
+  Object.assign(pageEl.style, { width: cw + 'px', height: ch + 'px', left: geo.left + 'px' });
   for (const c of [baseC, overC]) { c.width = Math.round(cw * dpr); c.height = Math.round(ch * dpr); c.style.width = cw + 'px'; c.style.height = ch + 'px'; }
   renderBase(); kick();
+  if (scrollOn()) { stage.scrollTop = at * geo.step; placeSides(); }
 }
 function setT(ctx, c) { const { w, h } = fmt(); ctx.setTransform(c.width / w, 0, 0, c.height / h, 0, 0); }
 function renderBase() {
   if (!board) return;
   bctx.setTransform(1, 0, 0, 1, 0, 0); bctx.clearRect(0, 0, baseC.width, baseC.height);
   setT(bctx, baseC); const { w, h } = fmt(); renderPage(bctx, page(), w, h, true, true, !liveShown());
-  thumbSoon(pageIdx);
+  shownPg = page(); thumbSoon(pageIdx); placeSides();
 }
+
+/* ============ scrolling: all pages in one column ============ */
+// The browser does the scrolling itself (wheel, trackpad, scrollbar), so it speeds up and glides like any page.
+// Only the pages near the screen are drawn. While they fly past, their small previews stand in.
+const sides = new Map(), spare = [];     // page -> { c: canvas, stamp }
+let shownPg = null, sharpRaf = 0, settleT = 0, lastTop = 0, lastTopT = 0, rush = false, lastMouse = null;
+const inView = i => { const y = geo.top + i * geo.step - stage.scrollTop; return y < geo.vh * .6 && y + geo.ch > geo.vh * .3; };
+const nearest = () => clamp(Math.round(stage.scrollTop / geo.step), 0, board.pages.length - 1);
+const readingOn = i => converting.filter(g => g.pi === i);
+const stampOf = (pg, i) => [pg.t, pg.items.length, board.paper, board.format, geo.cw, geo.ch, geo.dpr, !pg.bg || imageFor(pg.bg.src).complete, readingOn(i).length].join();
+function sideFor(pg) {
+  let o = sides.get(pg); if (o) return o;
+  const c = spare.pop() || document.createElement('canvas'); c.className = 'side'; c.onpointerdown = sideDown; c.onpointermove = sideHover;
+  o = { c, stamp: '' }; sides.set(pg, o); c.pg = pg; return o;
+}
+function dropSide(pg) { const o = sides.get(pg); if (o) { sides.delete(pg); o.c.remove(); o.c.pg = null; if (spare.length < 6) spare.push(o.c); } }
+function sizeSide(c) { const w = Math.round(geo.cw * geo.dpr), h = Math.round(geo.ch * geo.dpr); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } }
+function blit(c, from) { sizeSide(c); const x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.drawImage(from, 0, 0, c.width, c.height); }
+function drawSide(pg, o, i) {
+  sizeSide(o.c); const x = o.c.getContext('2d'), { w, h } = fmt(); setT(x, o.c); renderPage(x, pg, w, h);
+  for (const g of readingOn(i)) drawGroup(x, g);
+  o.stamp = stampOf(pg, i);
+}
+function placeSides() {
+  if (!board || !geo.step) return;
+  const on = scrollOn(), n = board.pages.length;
+  pageEl.style.top = geo.top + (on ? pageIdx * geo.step : 0) + 'px';
+  if (!on) { for (const pg of [...sides.keys()]) dropSide(pg); return; }
+  const H = (n - 1) * geo.step + geo.vh + 'px', tail = $('#tail'); if (tail.style.height !== H) tail.style.height = H;
+  const first = Math.max(0, Math.floor((stage.scrollTop - geo.top) / geo.step) - 1), last = Math.min(n - 1, Math.floor((stage.scrollTop + geo.vh - geo.top) / geo.step) + 1);
+  const want = new Set(); for (let i = first; i <= last; i++) if (i !== pageIdx) want.add(board.pages[i]);
+  for (const pg of [...sides.keys()]) if (!want.has(pg)) dropSide(pg);
+  let stale = false;
+  for (let i = first; i <= last; i++) {
+    if (i === pageIdx) continue;
+    const pg = board.pages[i], o = sideFor(pg), c = o.c;
+    if (!o.stamp && !o.rough) {
+      const t = document.querySelector(`.thumb[data-i="${i}"] canvas`);
+      if (t && t.width === 216) { blit(c, t); o.rough = true; } else drawSide(pg, o, i);
+    }
+    Object.assign(c.style, { left: geo.left + 'px', top: geo.top + i * geo.step + 'px', width: geo.cw + 'px', height: geo.ch + 'px' });
+    if (!c.isConnected) stage.insertBefore(c, pageEl);
+    if (o.stamp !== stampOf(pg, i)) stale = true;
+  }
+  if (stale && !rush && !sharpRaf) sharpRaf = requestAnimationFrame(sharpen);
+}
+// redraw one out-of-date page per frame, the one nearest the middle of the screen first
+function sharpen() {
+  sharpRaf = 0; if (!board || !scrollOn()) return;
+  const mid = (stage.scrollTop + geo.vh / 2 - geo.top - geo.ch / 2) / geo.step; let best = null;
+  for (const [pg, o] of sides) {
+    const i = board.pages.indexOf(pg); if (i < 0 || o.stamp === stampOf(pg, i)) continue;
+    if (!best || Math.abs(i - mid) < Math.abs(best.i - mid)) best = { pg, o, i };
+  }
+  if (best) { drawSide(best.pg, best.o, best.i); sharpRaf = requestAnimationFrame(sharpen); }
+}
+function markThumb(i) {
+  const was = document.querySelector('.thumb.on'); if (was && +was.dataset.i === i) return;
+  document.querySelectorAll('.thumb').forEach(t => t.classList.toggle('on', +t.dataset.i === i));
+  const on = document.querySelector('.thumb.on'); on && on.scrollIntoView({ block: 'nearest' });
+}
+stage.addEventListener('scroll', () => {
+  if (!board || !scrollOn()) return;
+  const now = performance.now(), dt = Math.max(1, now - lastTopT), dy = Math.abs(stage.scrollTop - lastTop);
+  rush = dt < 200 && dy / dt > geo.step / 100;            // faster than about ten pages a second
+  lastTop = stage.scrollTop; lastTopT = now;
+  placeSides(); if (!drag && dy > 1) markThumb(nearest());
+  if (selected) showPop();
+  if (hover && lastMouse) { hover = toLogical(lastMouse); kick(); }
+  clearTimeout(settleT); settleT = setTimeout(settle, 130);
+});
+// once the scrolling stops, the page in front becomes the current one
+function settle() {
+  if (!board || !scrollOn()) return;
+  if (drag || pan) { settleT = setTimeout(settle, 130); return; }
+  rush = false; const n = nearest();
+  if (n !== pageIdx && !(inView(pageIdx) && smart.g.strokes.length)) goPage(n, false); else { markThumb(pageIdx); placeSides(); }
+}
+// drawing on a neighbouring page makes it the current one first, so the stroke lands where you put the pen
+function sideDown(e) {
+  if (penSeen && e.pointerType === 'touch') return;
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  const i = board.pages.indexOf(e.currentTarget.pg); if (i < 0) return;
+  glide.v = 0; goPage(i, false); startPointer(e);
+}
+function sideHover(e) {
+  if (drag || rush || e.pointerType === 'touch' || (tool !== 'laser' && tool !== 'eraser')) return;
+  const i = board.pages.indexOf(e.currentTarget.pg); if (i < 0) return;
+  goPage(i, false); hover = toLogical(e); lastMouse = { clientX: e.clientX, clientY: e.clientY }; kick();
+}
+// Arrow keys and the up / down buttons: a tap moves a little, keeping it pressed goes faster and faster, letting go glides to a stop.
+const glide = { dir: 0, t0: 0, v: 0, tau: .12, carry: 0, last: 0, raf: 0 };
+function hold(dir) { if (glide.dir === dir) return; Object.assign(glide, { dir, t0: performance.now(), tau: .12, carry: 0 }); run(); }
+function letGo() { glide.dir = 0; }
+function run() { if (!glide.raf) { glide.last = performance.now(); glide.raf = requestAnimationFrame(glideStep); } }
+function glideStep(now) {
+  glide.raf = 0; if (!board || !scrollOn()) { glide.dir = glide.v = 0; return; }
+  const dt = clamp((now - glide.last) / 1000, 0, .05); glide.last = now;
+  if (glide.dir) { const t = Math.max(0, now - glide.t0) / 1000; glide.v = glide.dir * Math.min(600 + 900 * t ** 1.7, geo.step * 7); }
+  else glide.v *= Math.exp(-dt / glide.tau);
+  const d = glide.v * dt + glide.carry, whole = Math.trunc(d); glide.carry = d - whole;
+  if (whole) stage.scrollTop += whole;
+  if (glide.dir || Math.abs(glide.v) > 15) glide.raf = requestAnimationFrame(glideStep); else glide.v = 0;
+}
+stage.addEventListener('wheel', () => { glide.v = 0; }, { passive: true });
+document.querySelectorAll('#updown button').forEach(b => {
+  const dir = +b.dataset.dir;
+  b.onpointerdown = e => { if (e.button) return; try { b.setPointerCapture(e.pointerId); } catch {} hold(dir); };
+  b.onpointerup = b.onpointercancel = b.onlostpointercapture = letGo;
+  b.oncontextmenu = e => e.preventDefault();
+  b.onclick = e => { if (!e.detail) { hold(dir); setTimeout(letGo, 90); } b.blur(); };   // pressed from the keyboard
+});
+addEventListener('blur', letGo);
+// Touch screens: two fingers scroll (one finger draws). Once a stylus is used, one finger scrolls too.
+const touches = new Map(); let pan = null;
+function dropDrag() {      // a second finger came down: the first one was not drawing after all
+  if (!drag) return; const d = drag; drag = null;
+  if (live && live.tool === 'laser') lasers = lasers.filter(l => l !== live.laser);
+  live = null; erasing.clear();
+  if (d.item) { animating.delete(d.item); page().items = d.before; select(null); }
+  renderBase(); kick();
+}
+const panY = () => { let t = 0; for (const y of touches.values()) t += y; return t / touches.size; };
+stage.addEventListener('pointerdown', e => {
+  if (e.pointerType !== 'touch' || !scrollOn() || e.target.tagName !== 'CANVAS') return;
+  touches.set(e.pointerId, e.clientY); glide.v = 0;
+  if (!pan && !penSeen && touches.size < 2) return;
+  e.stopPropagation(); if (!pan) { dropDrag(); pan = { log: [] }; }
+  pan.y = panY(); try { stage.setPointerCapture(e.pointerId); } catch {}
+}, true);
+stage.addEventListener('pointermove', e => {
+  if (!touches.has(e.pointerId)) return;
+  touches.set(e.pointerId, e.clientY); if (!pan) return;
+  e.stopPropagation(); const y = panY(), now = performance.now();
+  stage.scrollTop -= y - pan.y; pan.y = y;
+  pan.log.push([now, stage.scrollTop]); while (now - pan.log[0][0] > 100) pan.log.shift();
+}, true);
+for (const type of ['pointerup', 'pointercancel']) addEventListener(type, e => {
+  if (!touches.delete(e.pointerId) || !pan) return;
+  e.stopPropagation(); if (touches.size) { pan.y = panY(); return; }
+  const a = pan.log[0], b = pan.log[pan.log.length - 1]; pan = null;      // let go while moving: glide on at the speed of the fingers
+  if (b && performance.now() - b[0] < 80 && b[0] - a[0] > 15) { Object.assign(glide, { dir: 0, v: (b[1] - a[1]) / (b[0] - a[0]) * 1000, tau: .33, carry: 0 }); run(); }
+}, true);
 
 /* ============ overlay: live ink, laser, smart-write, selection ============ */
 let live = null, lasers = [], anims = [], converting = [], hover = null, selected = null, raf = 0;
@@ -619,7 +787,7 @@ function frame(now) {
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, overC.width, overC.height); setT(ctx, overC);
 
   // smart pen: strokes already read show as neat text right away; newer strokes show as ink until read
-  for (const g of [smart.g, ...converting]) drawGroup(ctx, g);
+  for (const g of [smart.g, ...converting]) if (g.pi === undefined || g.pi === pageIdx) drawGroup(ctx, g);
 
   // smart-write: ink fades out while neat text writes itself in
   anims = anims.filter(a => {
@@ -674,7 +842,7 @@ function undoRedo(redo) {
   const from = redo ? hist.redo : hist.undo, to = redo ? hist.undo : hist.redo;
   const e = from.pop(); if (!e || !board.pages[e.pi]) return;
   board.pages[e.pi].items = (redo ? e.after : e.before).slice(); board.pages[e.pi].t = Date.now(); to.push(e);
-  select(null); if (e.pi !== pageIdx) goPage(e.pi); else renderBase();
+  select(null); if (e.pi !== pageIdx || (scrollOn() && !inView(e.pi))) goPage(e.pi, !scrollOn() || !inView(e.pi)); else renderBase();
   kick(); dirty(); undoUI();
 }
 function undoUI() { $('#undoBtn').disabled = !hist.undo.length; $('#redoBtn').disabled = !hist.redo.length; }
@@ -718,7 +886,8 @@ function moveItem(it, dx, dy) {
   pathCache.delete(it); boxCache.delete(it);
 }
 
-overC.addEventListener('pointerdown', e => {
+overC.addEventListener('pointerdown', startPointer);
+function startPointer(e) {
   if (e.pointerType === 'pen') penSeen = true;
   if (penSeen && e.pointerType === 'touch') return;          // palm rejection once a stylus is used
   if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -740,9 +909,9 @@ overC.addEventListener('pointerdown', e => {
     }
   }
   kick();
-});
+}
 overC.addEventListener('pointermove', e => {
-  const pt = toLogical(e); hover = pt;
+  const pt = toLogical(e); hover = pt; lastMouse = { clientX: e.clientX, clientY: e.clientY };
   if (!drag || e.pointerId !== drag.id) {
     if (tool === 'smart' && e.pointerType === 'pen' && smart.g.strokes.length && !smart.movedOn(pt)) smart.hold();
     if (tool === 'laser' || tool === 'eraser') kick(); return;
@@ -1153,7 +1322,7 @@ function fixCase(text, strokes, font) {
   return out.join('');
 }
 async function finalize(g, pi) {
-  converting.push(g); kick();
+  g.pi = pi; converting.push(g); kick();
   const bd = board, r = await g.latest;
   converting = converting.filter(x => x !== g);
   const base = g.base; if (base) animating.delete(base);
@@ -1173,7 +1342,7 @@ async function finalize(g, pi) {
   const items = textItems(r.lines, r.results, pi, g, r.a, r.c);   // read the page again: text finished meanwhile sets the style
   const before = pg.items.slice(); const failed = place(items);
   commit(before, pi);
-  if (pi === pageIdx) renderBase();
+  if (pi === pageIdx) renderBase(); else { thumbSoon(pi); placeSides(); }
   kick();
   if (failed) toast(navigator.onLine ? "Couldn't read that writing, so it stays as ink." : 'Smart write needs the internet. Your ink was kept.');
 }
@@ -1348,12 +1517,14 @@ function buildStrip() {
   });
   thumbsAll();
 }
-function goPage(i) {
+function goPage(i, scroll = true) {
   i = clamp(i, 0, board.pages.length - 1);
   if (tool === 'smart') smart.flush();
-  pageIdx = i; select(null); lasers = []; renderBase(); kick();
-  document.querySelectorAll('.thumb').forEach(t => t.classList.toggle('on', +t.dataset.i === i));
-  const on = document.querySelector('.thumb.on'); on && on.scrollIntoView({ block: 'nearest' });
+  if (scrollOn() && shownPg && shownPg !== board.pages[i] && board.pages.includes(shownPg) && baseC.width) {   // the page being left keeps its picture
+    const o = sideFor(shownPg); blit(o.c, baseC); o.rough = true; o.stamp = '';
+  }
+  pageIdx = i; select(null); lasers = []; renderBase(); kick(); markThumb(i);
+  if (scroll && scrollOn()) { glide.v = 0; stage.scrollTop = i * geo.step; placeSides(); }
 }
 function addPage(at = pageIdx + 1, pg = { id: uid(), items: [] }) {
   pg.t = Date.now();
@@ -1511,7 +1682,7 @@ async function openBoard(b) {
   $('#boardName').value = board.name; $('#format').value = board.format; $('#paper').value = board.paper || 'plain';
   localStorage.setItem('chalkline.last', board.id);
   synced[board.id] = Math.max(synced[board.id] || 0, board.updated || 0); isDirty = false;
-  undoUI(); buildStrip(); layout(); setSaveState('Saved'); renderTabs();
+  undoUI(); buildStrip(); layout(true); setSaveState('Saved'); renderTabs();
 }
 let openTabs = JSON.parse(localStorage.getItem('chalkline.tabs') || '[]');
 async function renderTabs() {
@@ -1689,6 +1860,11 @@ $('#boardName').onchange = e => { board.name = e.target.value.trim() || 'Untitle
 $('#boardName').onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') e.target.blur(); };
 $('#format').onchange = e => { board.format = e.target.value; hover = null; layout(); thumbsAll(); dirty(); };
 $('#paper').onchange = e => { board.paper = e.target.value; if (board.paper === 'dark' && settings.color === '#1d1d1f') setColor('#ffffff'); renderBase(); thumbsAll(); dirty(); };
+$('#scrollOn').checked = settings.scroll;
+$('#scrollOn').onchange = e => {
+  settings.scroll = e.target.checked; saveSettings(); e.target.blur(); glide.dir = glide.v = 0; layout();
+  toast(settings.scroll ? 'Scroll is on: scroll through the pages, or keep ↑ ↓ pressed to go faster.' : 'Scroll is off: the arrow keys move one page at a time.');
+};
 $('#saveBtn').onclick = async () => { smart.flush(); await saveNow(); toast('Saved. Find it any time under My boards.'); };
 $('#boardsBtn').onclick = showBoards;
 $('#uploadBtn').onclick = () => $('#fileIn').click();
@@ -1704,7 +1880,7 @@ const live_ = {
     this.stop(true); this.kind = kind; this.el = el; liveEl.append(el);
     document.body.classList.add('live'); document.body.classList.remove('livehidden');
     document.body.classList.toggle('liveframe', kind === 'link');
-    setTool('mouse'); renderBase();
+    setTool('mouse'); layout();
     toast('Mouse (M) to use the video or page, Pen, Laser or Smart to draw over it. Space plays or pauses.', 5200);
   },
   stop(quiet) {
@@ -1712,7 +1888,7 @@ const live_ = {
     if (this.el && this.el.src && this.el.src.startsWith('blob:')) URL.revokeObjectURL(this.el.src);
     liveEl.innerHTML = ''; this.kind = this.el = this.stream = null; this.ytPlaying = false;
     document.body.classList.remove('live', 'livehidden', 'liveframe');
-    if (!quiet) { if (tool === 'mouse') setTool('pen'); renderBase(); }
+    if (!quiet) { if (tool === 'mouse') setTool('pen'); layout(); }
   },
   toggle() {
     const el = this.el; if (!el) return;
@@ -1729,10 +1905,10 @@ const live_ = {
     const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
     if (this.kind === 'file') v.pause();
     const pg = { id: uid(), t: Date.now(), items: [], bg: { src: c.toDataURL('image/jpeg', .9), w: c.width, h: c.height } };
-    document.body.classList.add('livehidden'); if (tool === 'mouse') setTool('pen');
+    document.body.classList.add('livehidden'); if (tool === 'mouse') setTool('pen'); layout();
     addPage(pageIdx + 1, pg); toast('Frozen onto a new page. Draw live on screen → Back to the video to carry on.');
   },
-  show() { document.body.classList.remove('livehidden'); setTool('mouse'); renderBase(); },
+  show() { document.body.classList.remove('livehidden'); setTool('mouse'); layout(); },
 };
 function youtubeId(u) {
   const m = u.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})/); return m && m[1];
@@ -1916,13 +2092,15 @@ addEventListener('keydown', e => {
   if (k === 'f') { present(!document.body.classList.contains('present')); return; }
   if (k === 'escape') { if (!$('#modal').classList.contains('hidden')) closeModal(); else if (document.body.classList.contains('present')) present(false); else select(null); return; }
   if ((k === 'delete' || k === 'backspace') && selected) { e.preventDefault(); deleteSelected(); return; }
+  if ((k === 'arrowdown' || k === 'arrowup') && scrollOn()) { e.preventDefault(); hold(k === 'arrowdown' ? 1 : -1); return; }
   if (k === 'arrowright' || k === 'pagedown' || k === 'arrowdown') { e.preventDefault(); goPage(pageIdx + 1); }
   if (k === 'arrowleft' || k === 'pageup' || k === 'arrowup') { e.preventDefault(); goPage(pageIdx - 1); }
 });
+addEventListener('keyup', e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') letGo(); });
 addEventListener('resize', () => { layout(); showPop(); });
 document.addEventListener('visibilitychange', () => { if (!board) return; if (document.hidden) { smart.flush(); if (isDirty) saveNow(); } else refreshFromStore(); });
 addEventListener('focus', () => refreshFromStore());
-document.fonts.ready.then(() => renderBase());
+document.fonts.ready.then(() => { for (const o of sides.values()) o.stamp = ''; renderBase(); });
 document.fonts.load(`40px "${settings.font}"`);
 
 /* ============ start ============ */
