@@ -69,7 +69,13 @@
   body.scrolling #stage{overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;overflow-anchor:none}
   #tail{position:absolute;left:0;top:0;width:1px;pointer-events:none;display:none}
   body.scrolling #tail{display:block}
-  .side{position:absolute;box-shadow:0 10px 30px rgba(0,0,0,.12),0 0 0 1px rgba(0,0,0,.06);background:#fff;touch-action:none}
+  .side{position:absolute;touch-action:none}
+  /* the pages are joined: one sheet behind them carries the paper colour and the shadow */
+  #sheet{position:absolute;display:none;background:#fff;box-shadow:0 10px 30px rgba(0,0,0,.12),0 0 0 1px rgba(0,0,0,.06)}
+  #sheet.dark{background:#1f2b26}
+  body.scrolling #sheet{display:block}
+  body.scrolling #page{box-shadow:none;background:none}
+  #page canvas.ext{pointer-events:none;display:none}
   #updown{display:none;position:fixed;right:18px;bottom:88px;z-index:25;flex-direction:column;background:var(--panel);border-radius:12px;box-shadow:var(--shadow);padding:3px;opacity:.8}
   body.scrolling #updown{display:flex}
   #updown:hover{opacity:1}
@@ -312,7 +318,8 @@
 </aside>
 
 <main id="stage">
-  <div id="page"><div id="live"></div><canvas id="base"></canvas><canvas id="over"></canvas></div>
+  <div id="sheet"></div>
+  <div id="page"><div id="live"></div><canvas id="base"></canvas><canvas id="over"></canvas><canvas class="ext"></canvas><canvas class="ext"></canvas></div>
   <div id="tail"></div>
 </main>
 
@@ -536,13 +543,14 @@ function bboxOf(it) {
 }
 
 /* ============ rendering ============ */
+const joined = ctx => scrollOn() && (ctx === bctx || !!ctx.canvas.pg);     // drawing for the joined pages on screen, not a preview or an export
 function drawPaper(ctx, W, H, paper) {
   ctx.fillStyle = paper === 'dark' ? '#1f2b26' : '#ffffff'; ctx.fillRect(0, 0, W, H);
   ctx.lineWidth = 1.5;
   if (paper === 'grid') {
     ctx.strokeStyle = 'rgba(60,90,160,.13)'; ctx.beginPath();
     for (let x = 60; x < W; x += 60) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
-    for (let y = 60; y < H; y += 60) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
+    for (let y = H % 60 === 0 && joined(ctx) ? 0 : 60; y < H; y += 60) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
     ctx.stroke();
   } else if (paper === 'lined') {
     ctx.strokeStyle = 'rgba(60,110,200,.22)'; ctx.lineWidth = 2; ctx.beginPath();
@@ -554,7 +562,7 @@ function drawBg(ctx, W, H, bg) {
   const img = imageFor(bg.src); if (!img.complete || !img.naturalWidth) return;
   const s = Math.min(W / bg.w, H / bg.h), w = bg.w * s, h = bg.h * s;
   ctx.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
-  if (w < W - 2 || h < H - 2) { ctx.strokeStyle = 'rgba(0,0,0,.12)'; ctx.lineWidth = 2; ctx.strokeRect((W - w) / 2, (H - h) / 2, w, h); }
+  if (!joined(ctx) && (w < W - 2 || h < H - 2)) { ctx.strokeStyle = 'rgba(0,0,0,.12)'; ctx.lineWidth = 2; ctx.strokeRect((W - w) / 2, (H - h) / 2, w, h); }
 }
 function drawItem(ctx, it) {
   if (it.type === 'stroke') {
@@ -593,7 +601,7 @@ function layout(toPage = false) {
   const pad = present ? 12 : 28, padB = present ? 12 : 96;
   const s = Math.min((W - pad * 2) / w, (H - pad - padB) / h);
   const cw = Math.max(50, Math.round(w * s)), ch = Math.max(50, Math.round(h * s)), dpr = window.devicePixelRatio || 1;
-  Object.assign(geo, { cw, ch, dpr, vh: H, left: Math.round((W - cw) / 2), top: Math.round(pad + (H - pad - padB - ch) / 2), step: ch + 24 });
+  Object.assign(geo, { cw, ch, dpr, vh: H, left: Math.round((W - cw) / 2), top: Math.round(pad + (H - pad - padB - ch) / 2), step: ch });
   Object.assign(pageEl.style, { width: cw + 'px', height: ch + 'px', left: geo.left + 'px' });
   for (const c of [baseC, overC]) { c.width = Math.round(cw * dpr); c.height = Math.round(ch * dpr); c.style.width = cw + 'px'; c.style.height = ch + 'px'; }
   renderBase(); kick();
@@ -615,7 +623,7 @@ let shownPg = null, sharpRaf = 0, settleT = 0, lastTop = 0, lastTopT = 0, rush =
 const inView = i => { const y = geo.top + i * geo.step - stage.scrollTop; return y < geo.vh * .6 && y + geo.ch > geo.vh * .3; };
 const nearest = () => clamp(Math.round(stage.scrollTop / geo.step), 0, board.pages.length - 1);
 const readingOn = i => converting.filter(g => g.pi === i);
-const stampOf = (pg, i) => [pg.t, pg.items.length, board.paper, board.format, geo.cw, geo.ch, geo.dpr, !pg.bg || imageFor(pg.bg.src).complete, readingOn(i).length].join();
+const stampOf = (pg, i) => [pg.t, pg.items.length, board.paper, board.format, geo.cw, geo.ch, geo.dpr, !pg.bg || imageFor(pg.bg.src).complete, readingOn(i).length, (erasing.size || animating.size) && pg.items.filter(it => erasing.has(it) || animating.has(it)).length].join();
 function sideFor(pg) {
   let o = sides.get(pg); if (o) return o;
   const c = spare.pop() || document.createElement('canvas'); c.className = 'side'; c.onpointerdown = sideDown; c.onpointermove = sideHover;
@@ -625,7 +633,7 @@ function dropSide(pg) { const o = sides.get(pg); if (o) { sides.delete(pg); o.c.
 function sizeSide(c) { const w = Math.round(geo.cw * geo.dpr), h = Math.round(geo.ch * geo.dpr); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } }
 function blit(c, from) { sizeSide(c); const x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.drawImage(from, 0, 0, c.width, c.height); }
 function drawSide(pg, o, i) {
-  sizeSide(o.c); const x = o.c.getContext('2d'), { w, h } = fmt(); setT(x, o.c); renderPage(x, pg, w, h);
+  sizeSide(o.c); const x = o.c.getContext('2d'), { w, h } = fmt(); setT(x, o.c); renderPage(x, pg, w, h, true);
   for (const g of readingOn(i)) drawGroup(x, g);
   o.stamp = stampOf(pg, i);
 }
@@ -634,6 +642,8 @@ function placeSides() {
   const on = scrollOn(), n = board.pages.length;
   pageEl.style.top = geo.top + (on ? pageIdx * geo.step : 0) + 'px';
   if (!on) { for (const pg of [...sides.keys()]) dropSide(pg); return; }
+  Object.assign($('#sheet').style, { left: geo.left + 'px', top: geo.top + 'px', width: geo.cw + 'px', height: n * geo.ch + 'px' });
+  $('#sheet').classList.toggle('dark', board.paper === 'dark');
   const H = (n - 1) * geo.step + geo.vh + 'px', tail = $('#tail'); if (tail.style.height !== H) tail.style.height = H;
   const first = Math.max(0, Math.floor((stage.scrollTop - geo.top) / geo.step) - 1), last = Math.min(n - 1, Math.floor((stage.scrollTop + geo.vh - geo.top) / geo.step) + 1);
   const want = new Set(); for (let i = first; i <= last; i++) if (i !== pageIdx) want.add(board.pages[i]);
@@ -725,7 +735,7 @@ function dropDrag() {      // a second finger came down: the first one was not d
   if (!drag) return; const d = drag; drag = null;
   if (live && live.tool === 'laser') lasers = lasers.filter(l => l !== live.laser);
   live = null; erasing.clear();
-  if (d.item) { animating.delete(d.item); page().items = d.before; select(null); }
+  if (d.item) { for (const it of [d.item, ...otherHalves(d.item)]) animating.delete(it); page().items = d.before; select(null); }
   renderBase(); kick();
 }
 const panY = () => { let t = 0; for (const y of touches.values()) t += y; return t / touches.size; };
@@ -786,9 +796,6 @@ function frame(now) {
   raf = 0; if (!board) return; const ctx = octx; let again = false;
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, overC.width, overC.height); setT(ctx, overC);
 
-  // smart pen: strokes already read show as neat text right away; newer strokes show as ink until read
-  for (const g of [smart.g, ...converting]) if (g.pi === undefined || g.pi === pageIdx) drawGroup(ctx, g);
-
   // smart-write: ink fades out while neat text writes itself in
   anims = anims.filter(a => {
     const p = clamp((now - a.start) / a.dur, 0, 1);
@@ -803,16 +810,41 @@ function frame(now) {
     again = true; return true;
   });
 
-  // live stroke
-  if (live && live.tool !== 'laser') { ctx.fillStyle = live.color; fillOutline(ctx, live, false); }
-
   // laser trails: each piece starts fading the moment it is drawn and is gone after laserSecs
   const total = settings.laserSecs * 1000;
   lasers = lasers.filter(l => {
     const pts = l.points; while (pts.length > 1 && now - pts[1][3] >= total) pts.shift();
     if (!pts.length || now - pts[pts.length - 1][3] >= total) return !l.end ? (pts.length = 0, true) : false;
-    drawLaser(ctx, pts, now, total); again = true; return true;
+    again = true; return true;
   });
+  drawOver(ctx, now, total);
+  // the pages are joined while scrolling: whatever reaches past this page is also shown on the one above or below
+  extC.forEach((c, k) => {
+    const d = k ? 1 : -1, { h } = fmt(), show = scrollOn() && !!board.pages[pageIdx + d] && reaches(d, h);
+    if (c.shown !== show) { c.shown = show; c.style.display = show ? 'block' : 'none'; }
+    if (!show) return;
+    if (c.width !== overC.width || c.height !== overC.height) { c.width = overC.width; c.height = overC.height; }
+    Object.assign(c.style, { top: d * geo.ch + 'px', width: geo.cw + 'px', height: geo.ch + 'px' });
+    const x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, c.width, c.height);
+    setT(x, c); x.translate(0, -d * h); drawOver(x, now, total);
+  });
+  if (again) kick();
+}
+const extC = [...document.querySelectorAll('#page .ext')];
+function reaches(d, h) {
+  const out = (y, r) => d < 0 ? y - r < 0 : y + r > h, any = (pts, r) => pts.some(p => out(p[1], r));
+  return (live && any(live.points, 20)) || lasers.some(l => any(l.points, 20)) || (hover && (tool === 'laser' || tool === 'eraser') && out(hover[1], 70))
+    || [smart.g, ...converting].some(g => (g.pi === undefined || g.pi === pageIdx) && g.strokes.some(q => any(q.points, 60)))
+    || (selected && (b => out(b.y0, 12) || out(b.y1, 12))(bboxOf(selected)));
+}
+function drawOver(ctx, now, total) {
+  // smart pen: strokes already read show as neat text right away; newer strokes show as ink until read
+  for (const g of [smart.g, ...converting]) if (g.pi === undefined || g.pi === pageIdx) drawGroup(ctx, g);
+  if (drag && drag.item && drag.moved) drawItem(ctx, drag.item);
+
+  // live stroke
+  if (live && live.tool !== 'laser') { ctx.fillStyle = live.color; fillOutline(ctx, live, false); }
+  for (const l of lasers) if (l.points.length) drawLaser(ctx, l.points, now, total);
 
   // cursors
   if (hover && tool === 'laser') {
@@ -828,20 +860,45 @@ function frame(now) {
     const b = bboxOf(selected); ctx.strokeStyle = '#2f6fed'; ctx.lineWidth = 2; ctx.setLineDash([8, 6]);
     ctx.strokeRect(b.x0 - 8, b.y0 - 8, b.x1 - b.x0 + 16, b.y1 - b.y0 + 16); ctx.setLineDash([]);
   }
-  if (again) kick();
 }
 
 /* ============ history ============ */
-function commit(before, pi = pageIdx) {
+function commit(before, pi = pageIdx, others = []) {       // others: pages changed by the same action
+  const also = carryOver(before, pi, others);
   board.pages[pi].t = Date.now();
-  hist.undo.push({ pi, before, after: board.pages[pi].items.slice() });
+  hist.undo.push({ pi, before, after: board.pages[pi].items.slice(), also });
   if (hist.undo.length > 300) hist.undo.shift();
   hist.redo = []; dirty(); undoUI();
+}
+// While the pages are joined, something drawn across the join belongs to both pages: each keeps its own copy,
+// tied together by .link, so moving, changing or erasing one half does the same to the other.
+function otherHalves(it) { return it.link && scrollOn() ? [-1, 1].flatMap(d => (board.pages[pageIdx + d] || { items: [] }).items.filter(o => o.link === it.link)) : []; }
+function carryOver(before, pi, others) {
+  const also = others.slice(); if (!scrollOn()) return also;
+  const pg = board.pages[pi], { w, h } = fmt(), now = new Set(pg.items), old = new Set(before);
+  const fresh = pg.items.filter(it => !old.has(it)), links = new Set([...before.filter(it => !now.has(it)), ...fresh].map(it => it.link).filter(Boolean));
+  if (!fresh.length && !links.size) return also;
+  const left = new Set();
+  for (const d of [-1, 1]) {
+    const q = board.pages[pi + d]; if (!q) continue;
+    const was = q.items.slice(), kept = q.items.filter(it => !links.has(it.link)); let add = 0;
+    for (const it of fresh) {
+      const b = bboxOf(it); if (b.x1 < 0 || b.x0 > w || (d < 0 ? b.y0 > -1 : b.y1 < h + 1)) continue;
+      it.link = it.link || uid(); const c = structuredClone(it); moveItem(c, 0, -d * h); kept.push(c); add++;
+      if (d < 0 ? b.y1 <= 0 : b.y0 >= h) left.add(it);            // it was moved off this page altogether
+    }
+    if (!add && kept.length === was.length) continue;
+    q.items = kept; q.t = Date.now(); thumbSoon(pi + d);
+    const o = also.find(x => x.pi === pi + d); if (o) o.after = kept.slice(); else also.push({ pi: pi + d, before: was, after: kept.slice() });
+  }
+  if (left.size) pg.items = pg.items.filter(it => !left.has(it));
+  return also;
 }
 function undoRedo(redo) {
   const from = redo ? hist.redo : hist.undo, to = redo ? hist.undo : hist.redo;
   const e = from.pop(); if (!e || !board.pages[e.pi]) return;
-  board.pages[e.pi].items = (redo ? e.after : e.before).slice(); board.pages[e.pi].t = Date.now(); to.push(e);
+  for (const x of [...(e.also || []), e]) { const pg = board.pages[x.pi]; if (!pg) continue; pg.items = (redo ? x.after : x.before).slice(); pg.t = Date.now(); thumbSoon(x.pi); }
+  to.push(e);
   select(null); if (e.pi !== pageIdx || (scrollOn() && !inView(e.pi))) goPage(e.pi, !scrollOn() || !inView(e.pi)); else renderBase();
   kick(); dirty(); undoUI();
 }
@@ -873,9 +930,27 @@ function nearPolyline(pts, x, y, rr) {
 }
 function hitTop(pt, r = 10) { const it = page().items; for (let i = it.length - 1; i >= 0; i--) if (hitTest(it[i], pt[0], pt[1], r)) return it[i]; return null; }
 function eraseAt(pt) {
-  let changed = false;
-  for (const it of page().items) if (!erasing.has(it) && hitTest(it, pt[0], pt[1], eraserR())) { erasing.add(it); changed = true; }
+  let changed = false; const { h } = fmt(), R = eraserR(), near = scrollOn() ? [-1, 0, 1] : [0];
+  for (const d of near) {
+    const pg = board.pages[pageIdx + d], y = pt[1] - d * h; if (!pg || y < -R || y > h + R) continue;
+    for (const it of pg.items) if (!erasing.has(it) && hitTest(it, pt[0], y, R)) {
+      erasing.add(it); changed = true;
+      if (it.link && near.length > 1) for (const e of [-2, -1, 0, 1, 2]) for (const o of (board.pages[pageIdx + e] || { items: [] }).items) if (o.link === it.link) erasing.add(o);
+    }
+  }
   if (changed) renderBase();
+}
+function endErase() {
+  if (erasing.size) {
+    const before = page().items.slice(), others = [];
+    for (const e of [-2, -1, 0, 1, 2]) {
+      const pg = board.pages[pageIdx + e]; if (!pg || !pg.items.some(i => erasing.has(i))) continue;
+      const was = pg.items.slice(); pg.items = pg.items.filter(i => !erasing.has(i));
+      if (e) { pg.t = Date.now(); thumbSoon(pageIdx + e); others.push({ pi: pageIdx + e, before: was, after: pg.items.slice() }); }
+    }
+    erasing.clear(); commit(before, pageIdx, others);
+  }
+  renderBase();
 }
 function moveItem(it, dx, dy) {
   const shift = pts => { for (const p of pts) { p[0] += dx; p[1] += dy; } };
@@ -924,7 +999,7 @@ overC.addEventListener('pointermove', e => {
   else if (drag.tool === 'eraser') { for (const ce of (evs.length ? evs : [e])) eraseAt(toLogical(ce)); }
   else if (drag.item) {
     moveItem(drag.item, pt[0] - drag.last[0], pt[1] - drag.last[1]); drag.last = pt;
-    if (!drag.moved) animating.add(drag.item);   // draw on overlay while dragging
+    if (!drag.moved) for (const it of [drag.item, ...otherHalves(drag.item)]) animating.add(it);   // draw on overlay while dragging
     drag.moved = true; renderBase();
   }
   kick();
@@ -942,12 +1017,14 @@ function endPointer(e) {
       else smart.add(item);
     }
   } else if (d.tool === 'eraser') {
-    if (erasing.size) { const before = page().items.slice(); page().items = page().items.filter(i => !erasing.has(i)); erasing.clear(); commit(before); }
-    renderBase();
+    endErase();
   } else if (d.item) {
-    animating.delete(d.item);
+    for (const it of [d.item, ...otherHalves(d.item)]) animating.delete(it);
     if (d.moved) commit(d.before);
-    renderBase(); select(d.item);
+    renderBase();
+    if (!page().items.includes(d.item) && d.item.link) {       // it was dropped on the page above or below
+      for (const e of [-1, 1]) { const o = (board.pages[pageIdx + e] || { items: [] }).items.find(i => i.link === d.item.link); if (o) { goPage(pageIdx + e, false); select(o); break; } }
+    } else select(d.item);
   }
   kick();
 }
@@ -1523,7 +1600,8 @@ function goPage(i, scroll = true) {
   if (scrollOn() && shownPg && shownPg !== board.pages[i] && board.pages.includes(shownPg) && baseC.width) {   // the page being left keeps its picture
     const o = sideFor(shownPg); blit(o.c, baseC); o.rough = true; o.stamp = '';
   }
-  pageIdx = i; select(null); lasers = []; renderBase(); kick(); markThumb(i);
+  const step = i - pageIdx; if (scrollOn() && Math.abs(step) <= 1) { if (step) for (const l of lasers) for (const p of l.points) p[1] -= step * fmt().h; } else lasers = [];
+  pageIdx = i; select(null); renderBase(); kick(); markThumb(i);
   if (scroll && scrollOn()) { glide.v = 0; stage.scrollTop = i * geo.step; placeSides(); }
 }
 function addPage(at = pageIdx + 1, pg = { id: uid(), items: [] }) {
@@ -1537,7 +1615,7 @@ function deletePage(i) {
   dropAssets([gone]); hist = { undo: [], redo: [] }; undoUI();
   buildStrip(); goPage(Math.min(pageIdx, board.pages.length - 1)); dirty();
 }
-function fixHistAfterInsert(at) { for (const s of [hist.undo, hist.redo]) for (const e of s) if (e.pi >= at) e.pi++; }
+function fixHistAfterInsert(at) { for (const s of [hist.undo, hist.redo]) for (const e of s) for (const x of [e, ...(e.also || [])]) if (x.pi >= at) x.pi++; }
 
 /* ============ upload PDF / Office documents / images ============ */
 let pdfjs;
