@@ -248,7 +248,7 @@
   <span id="saveState">Saved</span>
   <button class="tbtn" id="saveBtn" title="Save (Ctrl/Cmd+S)">Save</button>
   <button class="tbtn" id="boardsBtn">My boards</button>
-  <button class="tbtn" id="uploadBtn" title="Upload a PDF or images to explain">Upload</button>
+  <button class="tbtn" id="uploadBtn" title="Upload a PDF, Word, Excel, PowerPoint or text file, or images, to explain">Upload</button>
   <div class="menu">
     <button class="tbtn" id="liveBtn" title="Draw over any tab, a video, a web page or your screen">Draw live on screen ▾</button>
     <div class="list hidden" id="liveMenu">
@@ -285,7 +285,7 @@
     </div>
   </div>
   <button class="tbtn primary" id="presentBtn" title="Present (F)">Present</button>
-  <input type="file" id="fileIn" accept="application/pdf,image/*" multiple hidden>
+  <input type="file" id="fileIn" accept=".pdf,.docx,.docm,.dotx,.doc,.xlsx,.xlsm,.xltx,.xls,.xlsb,.ods,.csv,.tsv,.pptx,.ppsx,.pptm,.potx,.txt,.md,.log,application/pdf,image/*" multiple hidden>
   <input type="file" id="videoIn" accept="video/*" hidden>
   <input type="file" id="boardIn" accept=".chalk,.json,application/json" hidden>
 </header>
@@ -1368,7 +1368,7 @@ function deletePage(i) {
 }
 function fixHistAfterInsert(at) { for (const s of [hist.undo, hist.redo]) for (const e of s) if (e.pi >= at) e.pi++; }
 
-/* ============ upload PDF / images ============ */
+/* ============ upload PDF / Office documents / images ============ */
 let pdfjs;
 async function loadPdfjs() {
   if (!pdfjs) {
@@ -1392,10 +1392,10 @@ function matchFormat(w, h, newPages) {
   if (f !== board.format) { board.format = f; $('#format').value = f; layout(); }
 }
 async function importFiles(files) {
-  const newPages = [];
+  const newPages = [], notes = [];
   busy(true);
   try {
-    for (const f of files) {
+    for (const f of files) try {
       if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) {
         const lib = await loadPdfjs();
         const doc = await lib.getDocument({ data: await readAs(f, 'readAsArrayBuffer') }).promise;
@@ -1415,20 +1415,29 @@ async function importFiles(files) {
         const bg = await imageToBg(await readAs(f, 'readAsDataURL')); matchFormat(bg.w, bg.h, newPages);
         newPages.push({ id: uid(), t: Date.now(), items: [], bg });
       } else {
-        toast(`${f.name}: export it as PDF first (Word, PowerPoint and Google Docs can all "Save as PDF").`, 5000);
+        const docs = await import('./documents.mjs');
+        if (!docs.docKind(f)) { notes.push(`${f.name}: this type can't be read yet. Save it as PDF and upload that.`); continue; }
+        $('#busy').textContent = `Opening ${f.name}…`;
+        for await (const pg of docs.readDocument(f)) {
+          if (pg.n === 1) matchFormat(pg.w, pg.h, newPages);
+          $('#busy').textContent = `Reading ${f.name}: page ${pg.n} of ${pg.total}…`;
+          const { w, h } = fmt(), c = await pg.draw(Math.min(2.5, Math.min(w / pg.w, h / pg.h) * 1.6));
+          newPages.push({ id: uid(), t: Date.now(), items: [], bg: { src: c.toDataURL('image/jpeg', .9), w: c.width, h: c.height } });
+          if (pg.cut && pg.n === pg.total) notes.push(`${f.name} is very long: added the first ${pg.total} of ${pg.cut} pages.`);
+        }
       }
+    } catch (err) {
+      console.error(err); notes.push(err.friendly ? `${f.name}: ${err.message}` : `Could not read ${f.name}: ${err.message || err}`);
     }
-  } catch (err) {
-    console.error(err); toast('Could not read that file: ' + (err.message || err), 5000);
   } finally { busy(false); $('#busy').textContent = 'Working…'; }
-  if (!newPages.length) return;
+  if (!newPages.length) { if (notes.length) toast(notes.join(' '), 7000); return; }
   let at = pageIdx + 1;
   const cur = page();
   if (!cur.items.length && !cur.bg) { board.gone = [...(board.gone || []), cur.id].slice(-500); board.pages.splice(pageIdx, 1); at = pageIdx; hist = { undo: [], redo: [] }; undoUI(); }
   board.pages.splice(at, 0, ...newPages);
   for (let k = 0; k < newPages.length; k++) fixHistAfterInsert(at);
   buildStrip(); goPage(at); dirty();
-  toast(`Added ${newPages.length} page${newPages.length > 1 ? 's' : ''}. Write over them with any pen.`);
+  toast(`Added ${newPages.length} page${newPages.length > 1 ? 's' : ''}. ${notes.length ? notes.join(' ') : 'Write over them with any pen.'}`, notes.length ? 7000 : undefined);
 }
 
 /* ============ saving ============ */

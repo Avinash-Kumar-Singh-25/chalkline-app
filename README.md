@@ -2,7 +2,7 @@
 
 ![Chalkline: write, draw and explain on any screen](images/00-chalkline.png)
 
-A teaching board: write, draw, use a laser pointer, upload PDFs and images and explain them, and draw over anything on your screen.
+A teaching board: write, draw, use a laser pointer, upload PDF, Word, Excel, PowerPoint and text files or images and explain them, and draw over anything on your screen.
 
 
 **Use it online:** https://avinash-kumar-singh-25.github.io/chalkline-app/
@@ -21,7 +21,9 @@ A teaching board: write, draw, use a laser pointer, upload PDFs and images and e
 ### Laser pointer
 ![Laser pointer](images/03-laser-pointer.png)
 
-### Upload a PDF or picture and explain it
+### Upload a document or picture and explain it
+In the online version: PDF, Word, Excel, PowerPoint, CSV, text files and images. The files are read in your browser and never sent anywhere.
+
 ![Upload a PDF](images/04-upload-pdf.png)
 
 ### Chalkboard, grid, lined or plain paper
@@ -69,7 +71,7 @@ Get the newest version from **[Releases](https://github.com/Avinash-Kumar-Singh-
 3. The first time you choose **Draw live on screen → Draw on the whole screen**, allow "Display over other apps" and screen recording.
 
 **iPhone / iPad**
-Open https://avinash-kumar-singh-25.github.io/chalkline-app/ in Safari, tap **Share → Add to Home Screen**. It opens like an app and works offline. You can upload PDFs and images and draw on them.
+Open https://avinash-kumar-singh-25.github.io/chalkline-app/ in Safari, tap **Share → Add to Home Screen**. It opens like an app and works offline. You can upload documents and images and draw on them.
 
 **Chrome extension (draw on any tab)**
 1. Download `chalkline-extension.zip` and double-click it to unzip.
