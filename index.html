@@ -1772,7 +1772,7 @@ function resetBoard() {
 function setPaper(v) { board.paper = v; $('#paper').value = v; renderBase(); kick(); thumbsAll(); dirty(); }
 
 /* ============ saving ============ */
-let saveT = 0, saving = false, pendingSave = false, isDirty = false;
+let saveT = 0, saving = null, pendingSave = false, isDirty = false;   // saving: the save that is running now, as a promise
 const synced = {};   // board id -> 'updated' of the copy this tab last read or wrote
 const chan = 'BroadcastChannel' in window ? new BroadcastChannel('chalkline') : null;
 async function hydrate(pages) {
@@ -1816,10 +1816,14 @@ function thumbData() {
   const ctx = c.getContext('2d'); ctx.setTransform(c.width / w, 0, 0, c.height / h, 0, 0); renderPage(ctx, board.pages[0], w, h);
   return c.toDataURL('image/jpeg', .7);
 }
-async function saveNow() {
+// Resolves when everything up to now is stored, also when a save was already running.
+function saveNow() {
   clearTimeout(saveT);
-  if (saving) { pendingSave = true; return; }
-  saving = true; setSaveState('Saving…');
+  if (saving) { pendingSave = true; return saving; }
+  return saving = (async () => { do { pendingSave = false; await saveOnce(); } while (pendingSave); saving = null; })();
+}
+async function saveOnce() {
+  setSaveState('Saving…');
   try {
     isDirty = false;
     const stored = await dbGet('boards', board.id).catch(() => null);
@@ -1832,11 +1836,9 @@ async function saveNow() {
     synced[board.id] = board.updated; chan && chan.postMessage({ id: board.id, updated: board.updated });
     setSaveState(isDirty ? 'Unsaved' : 'Saved');
   } catch (err) { console.error(err); isDirty = true; setSaveState('Not saved'); toast('Saving failed: ' + (err.message || err), 5000); }
-  saving = false;
-  if (pendingSave) { pendingSave = false; saveNow(); }
 }
 async function openBoard(b) {
-  if (board) { smart.flush(); if (isDirty) await saveNow(); }
+  if (board) { smart.flush(); if (isDirty) await saveNow(); else if (saving) await saving; }   // never change boards in the middle of a save
   board = b; pageIdx = 0; hist = { undo: [], redo: [] }; selected = null; lasers = []; anims = []; animating.clear();
   if (!FORMATS[board.format]) board.format = '16:9';
   $('#boardName').value = board.name; $('#format').value = board.format; $('#paper').value = board.paper || 'plain';
