@@ -28,12 +28,12 @@ Open any software, folder or file, press the shortcut and draw on top of it. Wor
 ### My boards
 ![My boards](images/08-my-boards.png)
 
-### New project from a document *
+### New project from a document
 In **My boards**, click **From a document**. Each document you pick becomes its own project.
 
 ![New project from a document](images/13-new-project.png)
 
-### Reset a board *
+### Reset a board
 Takes away your writing and marks. The document and its pages stay.
 
 ![Reset a board](images/14-reset.png)
@@ -41,23 +41,23 @@ Takes away your writing and marks. The document and its pages stay.
 ### Write and draw
 ![Write and draw](images/01-write-and-draw.png)
 
-### Three pens: fountain, ballpoint and pencil *
+### Three pens: fountain, ballpoint and pencil
 They follow how hard you press, how fast you move and how far you lean the pen, if your stylus supports it.
 
 ![Three pens](images/11-three-pens.png)
 
-### Fit the pen to your hand *
+### Fit the pen to your hand
 Open the pen settings (the last button on the toolbar) and choose **Fit the pen to my hand**.
 
 ![Fit the pen to your hand](images/12-fit-the-pen.png)
 
-### Scroll, with the pages joined *
+### Scroll, with the pages joined
 Tick **Scroll** at the top. Hold the up or down arrow to go faster.
 
 ![Scroll with joined pages](images/15-scroll.png)
 
-### Upload a document or picture and explain it *
-PDF, Word, Excel, PowerPoint, CSV, text files and images. The files are read in your browser and never sent anywhere.
+### Upload a document or picture and explain it
+PDF, Word, Excel, PowerPoint, CSV, text files and images. The files are read on your own device and never sent anywhere.
 
 ![Upload a document](images/04-upload-pdf.png)
 
@@ -79,8 +79,6 @@ PDF, Word, Excel, PowerPoint, CSV, text files and images. The files are read in 
 ### Every device
 ![Every device](images/10-every-device.png)
 
-\* In the [online version](https://avinash-kumar-singh-25.github.io/chalkline-app/) now. Not in the downloaded apps yet.
-
 ## Download
 
 Get the newest version from **[Releases](https://github.com/Avinash-Kumar-Singh-25/chalkline-app/releases/latest)**.
@@ -95,6 +93,8 @@ Get the newest version from **[Releases](https://github.com/Avinash-Kumar-Singh-
 | Chrome, Edge, Brave (draw on any tab) | `chalkline-extension.zip` | Inside the browser |
 
 ## Install
+
+**Already have Chalkline?** Quit it, then install the new version over the old one. Your boards stay.
 
 **Mac**
 1. Open the `.dmg` and drag **Chalkline** into **Applications**.
