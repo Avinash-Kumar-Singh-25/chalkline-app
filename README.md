@@ -4,16 +4,62 @@
 
 A teaching board: write, draw, use a laser pointer, upload PDF, Word, Excel, PowerPoint and text files or images and explain them, and draw over anything on your screen.
 
-
 **Use it online:** https://avinash-kumar-singh-25.github.io/chalkline-app/
 
 ## Features
 
+### Download the app and explain anything on your screen
+Open any software, folder or file, press the shortcut and draw on top of it. Works on Mac and Windows.
+
+![Download the app and explain anything](images/16-download-and-explain.png)
+
+### Mac: explain code in VS Code, or any other software
+![Explain code in VS Code on a Mac](images/17-mac-explain-software.png)
+
+### Mac: show someone your folders
+![Explain folders on a Mac](images/18-mac-explain-folder.png)
+
+### Windows: explain This PC, a folder or any program
+![Explain This PC on Windows](images/19-windows-explain-this-pc.png)
+
 ### Draw over any app (Mac and Windows)
 ![Draw over any app](images/06-draw-over-any-app.png)
 
+### My boards
+![My boards](images/08-my-boards.png)
+
+### New project from a document *
+In **My boards**, click **From a document**. Each document you pick becomes its own project.
+
+![New project from a document](images/13-new-project.png)
+
+### Reset a board *
+Takes away your writing and marks. The document and its pages stay.
+
+![Reset a board](images/14-reset.png)
+
 ### Write and draw
 ![Write and draw](images/01-write-and-draw.png)
+
+### Three pens: fountain, ballpoint and pencil *
+They follow how hard you press, how fast you move and how far you lean the pen, if your stylus supports it.
+
+![Three pens](images/11-three-pens.png)
+
+### Fit the pen to your hand *
+Open the pen settings (the last button on the toolbar) and choose **Fit the pen to my hand**.
+
+![Fit the pen to your hand](images/12-fit-the-pen.png)
+
+### Scroll, with the pages joined *
+Tick **Scroll** at the top. Hold the up or down arrow to go faster.
+
+![Scroll with joined pages](images/15-scroll.png)
+
+### Upload a document or picture and explain it *
+PDF, Word, Excel, PowerPoint, CSV, text files and images. The files are read in your browser and never sent anywhere.
+
+![Upload a document](images/04-upload-pdf.png)
 
 ### Smart write: handwriting becomes neat text
 ![Smart write](images/02-smart-write.png)
@@ -21,25 +67,19 @@ A teaching board: write, draw, use a laser pointer, upload PDF, Word, Excel, Pow
 ### Laser pointer
 ![Laser pointer](images/03-laser-pointer.png)
 
-### Upload a document or picture and explain it
-In the online version: PDF, Word, Excel, PowerPoint, CSV, text files and images. The files are read in your browser and never sent anywhere.
-
-![Upload a PDF](images/04-upload-pdf.png)
-
 ### Chalkboard, grid, lined or plain paper
 ![Paper and page sizes](images/05-paper-and-sizes.png)
 
 ### Draw on any tab in your browser
 ![Draw in the browser](images/07-draw-in-the-browser.png)
 
-### My boards
-![My boards](images/08-my-boards.png)
-
 ### Export PDF or PNG
 ![Export](images/09-export.png)
 
 ### Every device
 ![Every device](images/10-every-device.png)
+
+\* In the [online version](https://avinash-kumar-singh-25.github.io/chalkline-app/) now. Not in the downloaded apps yet.
 
 ## Download
 
